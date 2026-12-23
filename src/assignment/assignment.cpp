@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 namespace tora::assignment {
@@ -85,6 +86,21 @@ Result solve(const Problem& problem) {
         if(i<rows && j<=columns) {
             result.rowToColumn[i]=j-1;
             result.objective=finite(result.objective+problem.costs(i,j-1));
+        }
+    }
+
+    // Each matched worker/job pair starts as one component. An allowed edge
+    // joining two components completes part of the basis without adding a cycle.
+    // If forbidden pairs disconnect the graph, each component has its own tree.
+    std::vector<std::size_t> component(n+1);
+    std::iota(component.begin(),component.end(),std::size_t{0});
+    for(std::size_t i=1;i<=n;++i) {
+        for(std::size_t j=1;j<=n;++j) {
+            const auto rowComponent=component[i];
+            const auto jobComponent=component[matched[j]];
+            if(rowComponent==jobComponent || !allowed(i,j))continue;
+            result.zeroBasicPairs.emplace_back(i-1,j-1);
+            std::replace(component.begin(),component.end(),jobComponent,rowComponent);
         }
     }
     record("Optimal: complete admissible matching; primal equals dual",0,0,0);

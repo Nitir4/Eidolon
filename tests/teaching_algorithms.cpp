@@ -13,6 +13,38 @@ namespace {
 void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 bool near(double x,double y){return std::abs(x-y)<=1e-8*(1+std::abs(y));}
 bool allowed(const tora::assignment::Problem& p,std::size_t i,std::size_t j){return std::find(p.forbidden.begin(),p.forbidden.end(),std::make_pair(i,j))==p.forbidden.end();}
+void checkAssignmentBasis(const tora::assignment::Problem& p,const tora::assignment::Result& r) {
+    const auto n=std::max(p.costs.rows(),p.costs.columns());
+    std::vector<std::vector<std::size_t>> neighbors(2*n);
+    const auto addPair=[&](std::size_t i,std::size_t j) {
+        check(i<n && j<n && allowed(p,i,j),"Assignment basis contains a forbidden or out-of-range pair");
+        neighbors[i].push_back(n+j);
+        neighbors[n+j].push_back(i);
+    };
+    for(std::size_t i=0;i<n;++i)addPair(i,r.paddedAssignment[i]);
+    for(const auto& [i,j]:r.zeroBasicPairs)addPair(i,j);
+
+    std::vector<std::size_t> groups(2*n,2*n);
+    std::size_t count=0;
+    for(std::size_t vertex=0;vertex<groups.size();++vertex) {
+        if(groups[vertex]!=2*n)continue;
+        std::vector<std::size_t> pending{vertex};
+        groups[vertex]=count;
+        for(std::size_t i=0;i<pending.size();++i) {
+            for(auto neighbor:neighbors[pending[i]]) {
+                if(groups[neighbor]!=2*n)continue;
+                groups[neighbor]=count;
+                pending.push_back(neighbor);
+            }
+        }
+        ++count;
+    }
+    check(n+r.zeroBasicPairs.size()==2*n-count,"Assignment basis contains a cycle");
+    for(std::size_t i=0;i<n;++i)
+        for(std::size_t j=0;j<n;++j)
+            if(allowed(p,i,j))check(groups[i]==groups[n+j],"Assignment basis omits a connection");
+}
+
 void assignment(tora::assignment::Problem p) {
     using namespace tora::assignment;
     const auto saved=p.costs.data();const auto n=std::max(p.costs.rows(),p.costs.columns());
@@ -30,8 +62,13 @@ void assignment(tora::assignment::Problem p) {
             for(std::size_t j=0;j<s.used.size();++j){if(s.used[j]){check(near(s.rowPotential[s.matched[j]],before.rowPotential[s.matched[j]]+s.delta),"Incorrect row-potential transition");check(near(s.columnPotential[j],before.columnPotential[j]-s.delta),"Incorrect column-potential transition");}else if(j&&std::isfinite(before.distance[j]))check(near(s.distance[j],before.distance[j]-s.delta),"Incorrect distance transition");}
         }
     }
-    if(!std::isfinite(best)){check(r.history.back().event.find("Infeasible")==0,"Missing infeasible terminal event");return;}
+    if(!std::isfinite(best)){
+        check(r.history.back().event.find("Infeasible")==0,"Missing infeasible terminal event");
+        check(r.zeroBasicPairs.empty(),"Infeasible assignment returned a basis");
+        return;
+    }
     check(near(sign*r.objective,best),"Assignment optimum disagrees with exhaustive permutations");
+    checkAssignmentBasis(p,r);
     const auto& last=r.history.back();double primal=0,dual=0;
     for(std::size_t i=0;i<n;++i){const auto j=r.paddedAssignment[i];check(last.matched[j+1]==i+1,"Final trace/result matching differs");primal+=r.transformedCosts(i,j);dual+=r.rowPotential[i]+r.columnPotential[i];for(std::size_t col=0;col<n;++col)if(allowed(p,i,col))check(r.rowPotential[i]+r.columnPotential[col]<=r.transformedCosts(i,col)+1e-8,"Invalid admissible dual certificate");}
     check(near(primal,dual),"Primal/dual certificate mismatch");

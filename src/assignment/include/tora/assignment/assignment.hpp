@@ -31,6 +31,9 @@ struct Result {
     std::vector<core::Scalar> rowPotential,columnPotential;
     core::Matrix transformedCosts;
     std::vector<Step> history;
+    // Along with paddedAssignment, these zero-allocation pairs form one
+    // feasible transportation basis for the matching. Indices are zero-based.
+    std::vector<std::pair<std::size_t,std::size_t>> zeroBasicPairs;
 };
 // Exactly min(rows,columns) real pairs, remaining rows explicitly unassigned.
 // Finite costs, 1..100 rows/columns. Overflow is diagnosed, never returned as

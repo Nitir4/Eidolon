@@ -32,6 +32,28 @@ QString assignmentName(const AssignmentData& d,bool worker,std::size_t i){const 
 QString number(const AssignmentController& c,double x){return QString::fromStdString(core::NumberFormatter(c.data()->format).format(x));}
 QStringList assignmentLines(const AssignmentController& c){QStringList lines;if(!c.data() || !c.result())return lines;const auto& d=*c.data();const auto& r=*c.result();if(r.status==assignment::Status::Infeasible)return {"Infeasible: no admissible complete assignment exists."};lines<<QStringLiteral("%1 = %2").arg(d.model.sense==assignment::Sense::Minimize?QStringLiteral("Minimum cost"):QStringLiteral("Maximum profit"),number(c,r.objective));for(std::size_t i=0;i<r.rowToColumn.size();++i){const auto j=r.rowToColumn[i];lines<<assignmentName(d,true,i)+QStringLiteral(" -> ")+(j?assignmentName(d,false,*j)+QStringLiteral("; ")+number(c,d.model.costs(i,*j)):QStringLiteral("Unassigned (dummy job)"));}return lines;}
 
+QString assignmentBasisSummary(const assignment::Result& result) {
+    const auto units=result.paddedAssignment.size();
+    const auto zeros=result.zeroBasicPairs.size();
+    return QStringLiteral("%1\nBasic cells = %2, unit allocations = %3, basic zeros = %4.")
+        .arg(zeros?QStringLiteral("Degenerate transportation basis"):QStringLiteral("Nondegenerate transportation basis"))
+        .arg(units+zeros).arg(units).arg(zeros);
+}
+
+QList<QStringList> assignmentBasisRows(const AssignmentData& data,const assignment::Result& result) {
+    const auto name=[&data](bool worker,std::size_t index) {
+        const auto count=worker?data.model.costs.rows():data.model.costs.columns();
+        if(index<count)return assignmentName(data,worker,index);
+        return (worker?QStringLiteral("Dummy worker %1"):QStringLiteral("Dummy job %1")).arg(index-count+1);
+    };
+    QList<QStringList> rows;
+    for(std::size_t i=0;i<result.paddedAssignment.size();++i)
+        rows.append(QStringList{name(true,i),name(false,result.paddedAssignment[i]),QStringLiteral("1")});
+    for(const auto& [i,j]:result.zeroBasicPairs)
+        rows.append(QStringList{name(true,i),name(false,j),QStringLiteral("0")});
+    return rows;
+}
+
 QWidget* inputScreen(ApplicationShell& shell){auto& c=assignmentController(shell);auto* page=new QWidget;auto* layout=new QVBoxLayout(page);caption(layout,"assignment-heading")->setText("Assign workers to jobs");
     auto* fields=new QGroupBox;auto* form=new QFormLayout(fields);auto* title=new QLineEdit;title->setObjectName("assignment-title");auto* workers=new QSpinBox;workers->setObjectName("assignment-workers");auto* jobs=new QSpinBox;jobs->setObjectName("assignment-jobs");workers->setRange(1,100);jobs->setRange(1,100);workers->setValue(3);jobs->setValue(3);form->addRow("Title:",title);form->addRow("Workers:",workers);form->addRow("Jobs:",jobs);auto* sense=new QComboBox;sense->addItems({"Minimize cost","Maximize profit"});sense->setObjectName("assignment-sense");form->addRow("Objective:",sense);layout->addWidget(fields);
     auto* controls=new QGridLayout;auto* init=action(controls,0,0,"Initialize","assignment-initialize");auto* example=action(controls,0,1,"Load example","assignment-example");auto* open=action(controls,1,0,"Open","assignment-open");auto* save=action(controls,1,1,"Save As","assignment-save");layout->addLayout(controls);
@@ -67,6 +89,16 @@ QWidget* resultScreen(ApplicationShell& shell) {
     auto* pairs=resultTable("assignment-pairs",{"Worker","Job","Cost / profit"});
     tabs->addTab(pairs,"Assignment");
 
+    auto* degeneracy=new QWidget;
+    auto* basisLayout=new QVBoxLayout(degeneracy);
+    auto* basisSummary=caption(basisLayout,"assignment-basis-summary");
+    caption(basisLayout,"assignment-basis-description")->setText(
+        "This is one feasible basis for the optimal assignment, including any dummy workers or jobs. "
+        "A basis with one or more zero allocations is degenerate.");
+    auto* basis=resultTable("assignment-basis",{"Worker","Job","Allocation"});
+    basisLayout->addWidget(basis,1);
+    const int basisTab=tabs->addTab(degeneracy,"Degeneracy");
+
     auto* certificate=resultTable("assignment-certificate",{"Entry","Index","Potential"});
     tabs->addTab(certificate,"Dual certificate");
     auto* steps=new HistoryView("assignment");
@@ -83,9 +115,11 @@ QWidget* resultScreen(ApplicationShell& shell) {
     auto* save=action(footer,1,1,"Save As","assignment-result-save");
     layout->addLayout(footer);
 
-    const auto refresh=[&c,title,status,pairs,certificate,steps,print,save] {
-        for(auto* table:{pairs,certificate})table->setRowCount(0);
+    const auto refresh=[&c,title,status,tabs,basisTab,pairs,basis,basisSummary,certificate,steps,print,save] {
+        for(auto* table:{pairs,basis,certificate})table->setRowCount(0);
+        basisSummary->clear();
         const bool optimal=c.result() && c.result()->status==assignment::Status::Optimal;
+        tabs->setTabEnabled(basisTab,optimal);
         steps->setHistory({},{});
         print->setEnabled(bool(c.result()));
         save->setEnabled(bool(c.data()));
@@ -112,6 +146,13 @@ QWidget* resultScreen(ApplicationShell& shell) {
             }
         };
         showMatching(pairs,result.rowToColumn);
+        basisSummary->setText(assignmentBasisSummary(result));
+        const auto basisRows=assignmentBasisRows(data,result);
+        basis->setRowCount(static_cast<int>(basisRows.size()));
+        for(int row=0;row<basis->rowCount();++row)
+            for(int col=0;col<basis->columnCount();++col)
+                basis->setItem(row,col,new QTableWidgetItem(basisRows[row][col]));
+
         certificate->setRowCount(static_cast<int>(result.rowPotential.size()+result.columnPotential.size()));
         int row=0;
         for(const bool worker:{true,false}) {
@@ -147,6 +188,17 @@ bool printAssignment(QPrinter& printer,const AssignmentController& c,const QFont
         const auto line=[&html](const QString& text){html+="<p>"+text.toHtmlEscaped()+"</p>";};
         line(data.title);
         for(const auto& row:assignmentLines(c))line(row);
+        if(result.status==assignment::Status::Optimal) {
+            html+="<h2>Degeneracy</h2>";
+            for(const auto& detail:assignmentBasisSummary(result).split('\n'))line(detail);
+            html+="<table cellspacing='5'><thead><tr><th>Worker</th><th>Job</th><th>Allocation</th></tr></thead>";
+            for(const auto& row:assignmentBasisRows(data,result)) {
+                html+="<tr>";
+                for(const auto& cell:row)html+="<td>"+cell.toHtmlEscaped()+"</td>";
+                html+="</tr>";
+            }
+            html+="</table>";
+        }
         html+="<h2>Original matrix</h2>";
         for(std::size_t i=0;i<data.model.costs.rows();++i) {
             QStringList cells;
