@@ -17,11 +17,20 @@ FinalSummary finalSummary(const Problem& input) {
     const auto solution=solveDetailed(input,StartMethod::LeastCost);
     const auto& problem=solution.problem;const auto& trace=solution.tableaux;const auto& terminal=trace.back();
     const core::NumberFormatter formatter(problem.format);
-    FinalSummary result{problem.title,std::to_string(trace.size()),formatter.format(terminal.objective),{},problem.maximize};
+    FinalSummary result{problem.title,std::to_string(trace.size()),formatter.format(terminal.objective),{},problem.maximize,{}};
+    const auto row=[&](std::size_t i,std::size_t j,double shipped,const std::string& displayAmount) {
+        return std::vector<std::string>{identity("S",i,problem.sourceNames[i]),identity("D",j,problem.destinationNames[j]),
+            displayAmount,formatter.format(problem.costs[i][j]),formatter.format(shipped*problem.costs[i][j])};
+    };
     for(std::size_t i=0;i<problem.supply.size();++i)for(std::size_t j=0;j<problem.demand.size();++j)
         if(const auto shipment=terminal.shipments[i][j])
-            result.rows.push_back({identity("S",i,problem.sourceNames[i]),identity("D",j,problem.destinationNames[j]),
-                amount(*shipment),formatter.format(problem.costs[i][j]),formatter.format(*shipment*problem.costs[i][j])});
+            result.rows.push_back(row(i,j,*shipment,amount(*shipment)));
+    if(const auto alternative=alternativePlan(problem,terminal)) {
+        for(std::size_t i=0;i<problem.supply.size();++i)for(std::size_t j=0;j<problem.demand.size();++j) {
+            const auto shipment=(*alternative)[i][j];
+            if(shipment>0)result.alternativeRows.push_back(row(i,j,shipment,quantity(shipment)));
+        }
+    }
     return result;
 }
 }

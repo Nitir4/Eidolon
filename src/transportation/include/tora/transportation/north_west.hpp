@@ -35,6 +35,9 @@ struct Tableau {
     double objective=0;
     std::optional<Pivot> nextPivot;
 };
+// A distinct optimal plan on the balanced model, if a zero-cost residual
+// cycle can carry a positive shipment. The terminal tableau remains intact.
+std::optional<std::vector<std::vector<double>>> alternativePlan(const Problem& balanced,const Tableau& terminal);
 struct AllocationStep {
     Cell cell;
     double amount=0, objective=0;

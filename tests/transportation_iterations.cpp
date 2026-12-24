@@ -47,16 +47,18 @@ void verify(const Problem& input,StartMethod method,double optimum) {
     for(const auto& row:terminal.reducedCosts)for(double x:row)check(p.maximize?x>=-1e-8:x<=1e-8,"Invalid optimality certificate");
 }
 // Enumerate only real shipments, independently of dummy construction and MODI.
-double enumerate(const Problem& p) {
+std::pair<double,bool> enumerate(const Problem& p) {
     const int s0=int(p.supply[0]),s1=int(p.supply[1]),d0=int(p.demand[0]),d1=int(p.demand[1]);
     const int total=std::min(s0+s1,d0+d1);double best=p.maximize?-INFINITY:INFINITY;
+    bool hasAlternative=false;
     for(int a=0;a<=std::min(s0,d0);++a)for(int b=0;b<=std::min(s0-a,d1);++b)
     for(int c=0;c<=std::min(s1,d0-a);++c)for(int d=0;d<=std::min(s1-c,d1-b);++d) {
         if(a+b+c+d!=total)continue;
         const double v=a*p.costs[0][0]+b*p.costs[0][1]+c*p.costs[1][0]+d*p.costs[1][1];
-        best=p.maximize?std::max(best,v):std::min(best,v);
+        if(v==best)hasAlternative=true;
+        if(p.maximize?v>best:v<best){best=v;hasAlternative=false;}
     }
-    return best;
+    return {best,hasAlternative};
 }
 }
 int main() {
@@ -65,7 +67,31 @@ int main() {
     for(int k=0;k<100;++k) {
         auto p=Problem::blank(2,2);for(auto& x:p.supply)x=random()%5;for(auto& x:p.demand)x=random()%5;
         for(auto& row:p.costs)for(auto& x:row)x=int(random()%11)-5;
-        for(bool maximize:{false,true}){p.maximize=maximize;for(auto method:methods)verify(p,method,enumerate(p));}
+        for(bool maximize:{false,true}) {
+            p.maximize=maximize;
+            const auto [best,hasAlternative]=enumerate(p);
+            for(auto method:methods) {
+                verify(p,method,best);
+                const auto s=solveDetailed(p,method);
+                const auto& terminal=s.tableaux.back();
+                const auto alternative=alternativePlan(s.problem,terminal);
+                check(alternative.has_value()==hasAlternative,"Transportation alternatives disagree with enumeration");
+                if(!alternative)continue;
+                auto supply=s.problem.supply,demand=s.problem.demand;
+                bool distinct=false;
+                double value=0;
+                for(std::size_t i=0;i<supply.size();++i)for(std::size_t j=0;j<demand.size();++j) {
+                    const auto shipped=(*alternative)[i][j];
+                    check(shipped>=0,"Alternative plan has a negative shipment");
+                    supply[i]-=shipped;demand[j]-=shipped;
+                    distinct|=shipped!=terminal.shipments[i][j].value_or(0);
+                    value+=shipped*s.problem.costs[i][j];
+                }
+                check(distinct && near(value,best),"Alternative plan must be distinct and optimal");
+                for(auto remaining:supply)check(near(remaining,0),"Alternative plan violates supply");
+                for(auto remaining:demand)check(near(remaining,0),"Alternative plan violates demand");
+            }
+        }
     }
     auto p=Problem::blank(2,3);p.costs={{2,3,1},{5,4,8}};p.supply={20,30};p.demand={10,25,10};
     for(auto method:methods){verify(p,method,130);const auto s=solveDetailed(p,method);check(s.problem.dummyDestinations==std::vector<std::size_t>{3} && !s.balancing.empty(),"Missing surplus explanation");}

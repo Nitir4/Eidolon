@@ -1,5 +1,6 @@
 #include <tora/transportation/north_west.hpp>
 #include <tora/core/number_formatter.hpp>
+#include <tora/core/tolerance.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -267,6 +268,71 @@ std::vector<Tableau> solve(const Problem& p,StartMethod method) {return solveDet
 std::vector<Tableau> solveNorthWest(const Problem& p) { return solve(p,StartMethod::NorthWest); }
 std::vector<Tableau> solveLeastCost(const Problem& p) { return solve(p,StartMethod::LeastCost); }
 std::vector<Tableau> solveVogel(const Problem& p) { return solve(p,StartMethod::Vogel); }
+
+std::optional<std::vector<std::vector<double>>> alternativePlan(const Problem& p,const Tableau& terminal) {
+    const auto m=p.supply.size(),n=p.demand.size(),vertices=m+n;
+    const core::Tolerance tightTolerance(0,8*std::numeric_limits<double>::epsilon());
+    const auto tight=[&](std::size_t row,std::size_t col) {
+        return tightTolerance.equal(p.costs[row][col],terminal.u[row]+terminal.v[col]);
+    };
+    std::vector<std::vector<std::size_t>> graph(vertices);
+    for(std::size_t i=0;i<m;++i) {
+        for(std::size_t j=0;j<n;++j) {
+            if(tight(i,j))graph[i].push_back(m+j);
+            if(terminal.shipments[i][j].value_or(0)>0)graph[m+j].push_back(i);
+        }
+    }
+    // An optimal basic plan has no cycle of positive cells. A different
+    // plan must increase a zero cell and can only decrease positive cells.
+    for(std::size_t j=0;j<n;++j) {
+        const auto start=m+j;
+        std::vector<std::size_t> parent(vertices,vertices),visited{start};
+        parent[start]=start;
+        for(std::size_t k=0;k<visited.size();++k) {
+            for(auto next:graph[visited[k]]) {
+                if(parent[next]!=vertices)continue;
+                parent[next]=visited[k];
+                visited.push_back(next);
+            }
+        }
+        for(std::size_t i=0;i<m;++i) {
+            if(parent[i]==vertices || terminal.shipments[i][j].value_or(0)>0 || !tight(i,j))continue;
+            struct Change {std::size_t row,col;bool increase;};
+            std::vector<Change> cycle{{i,j,true}};
+            double amount=std::numeric_limits<double>::infinity();
+            long double costChange=p.costs[i][j];
+            for(auto vertex=i;vertex!=start;vertex=parent[vertex]) {
+                const auto before=parent[vertex];
+                const bool increase=before<m;
+                const auto row=increase?before:vertex,col=(increase?vertex:before)-m;
+                cycle.push_back({row,col,increase});
+                if(increase)costChange+=p.costs[row][col];
+                else {
+                    costChange-=p.costs[row][col];
+                    amount=std::min(amount,*terminal.shipments[row][col]);
+                }
+            }
+            if(costChange!=0 || !std::isfinite(amount) || amount<=0)continue;
+            std::vector<std::vector<double>> plan(m,std::vector<double>(n));
+            for(std::size_t row=0;row<m;++row)
+                for(std::size_t col=0;col<n;++col)plan[row][col]=terminal.shipments[row][col].value_or(0);
+            bool representable=true;
+            for(const auto& cell:cycle) {
+                auto& shipped=plan[cell.row][cell.col];
+                const auto delta=cell.increase?amount:-amount;
+                const auto after=shipped+delta;
+                if(!tightTolerance.equal(after-shipped,delta) || !std::isfinite(after*p.costs[cell.row][cell.col])) {
+                    representable=false;
+                    break;
+                }
+                shipped=after;
+            }
+            if(representable)return plan;
+        }
+    }
+    return {};
+}
+
 std::string quantity(double value) {
     finite(value);if(value==0)return "0";
     char buffer[128];const auto result=std::to_chars(buffer,buffer+sizeof(buffer),value);
