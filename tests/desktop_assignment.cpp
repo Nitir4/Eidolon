@@ -29,6 +29,29 @@ class DesktopAssignment:public QObject {
  Q_OBJECT
 private slots:
  void initTestCase(){QApplication::setFont(readableUiFont(QApplication::font()));}
+ void alternativeMatching() {
+    ApplicationShell shell;
+    QVERIFY(shell.registerModule(assignmentModule()));
+    auto& c=assignmentController(shell);
+    QVERIFY(c.initialize("Tied assignments",2,2));
+    QVERIFY(c.solve());
+    auto* page=shell.currentContent();
+    auto* tabs=page->findChild<QTabWidget*>();
+    auto* matching=page->findChild<QTableWidget*>("assignment-pairs");
+    auto* alternative=page->findChild<QTableWidget*>("assignment-alternative");
+    QVERIFY(tabs && matching && alternative);
+    const auto tab=tabs->indexOf(alternative->parentWidget());
+    QVERIFY(tab>=0 && tabs->isTabEnabled(tab));
+    tabs->setCurrentIndex(tab);
+    QCOMPARE(alternative->rowCount(),2);
+    QVERIFY(alternative->item(0,1)->text()!=matching->item(0,1)->text());
+    QCOMPARE(alternative->item(0,2)->text(),matching->item(0,2)->text());
+
+    QVERIFY(c.setCost(0,0,"X"));
+    QVERIFY(c.solve());
+    QVERIFY(!c.result()->alternative);
+    QCOMPARE(alternative->rowCount(),0);
+ }
  void degeneracyTab() {
     ApplicationShell shell;
     QVERIFY(shell.registerModule(assignmentModule()));

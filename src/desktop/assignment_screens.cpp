@@ -99,6 +99,13 @@ QWidget* resultScreen(ApplicationShell& shell) {
     basisLayout->addWidget(basis,1);
     const int basisTab=tabs->addTab(degeneracy,"Degeneracy");
 
+    auto* alternativePage=new QWidget;
+    auto* alternativeLayout=new QVBoxLayout(alternativePage);
+    auto* alternativeStatus=caption(alternativeLayout,"assignment-alternative-status");
+    auto* alternative=resultTable("assignment-alternative",{"Worker","Job","Cost / profit"});
+    alternativeLayout->addWidget(alternative,1);
+    const int alternativeTab=tabs->addTab(alternativePage,"Alternative optimum");
+
     auto* certificate=resultTable("assignment-certificate",{"Entry","Index","Potential"});
     tabs->addTab(certificate,"Dual certificate");
     auto* steps=new HistoryView("assignment");
@@ -115,11 +122,14 @@ QWidget* resultScreen(ApplicationShell& shell) {
     auto* save=action(footer,1,1,"Save As","assignment-result-save");
     layout->addLayout(footer);
 
-    const auto refresh=[&c,title,status,tabs,basisTab,pairs,basis,basisSummary,certificate,steps,print,save] {
-        for(auto* table:{pairs,basis,certificate})table->setRowCount(0);
+    const auto refresh=[&c,title,status,tabs,basisTab,pairs,basis,basisSummary,certificate,steps,print,save,
+        alternative,alternativeTab,alternativeStatus] {
+        for(auto* table:{pairs,basis,certificate,alternative})table->setRowCount(0);
         basisSummary->clear();
+        alternativeStatus->clear();
         const bool optimal=c.result() && c.result()->status==assignment::Status::Optimal;
         tabs->setTabEnabled(basisTab,optimal);
+        tabs->setTabEnabled(alternativeTab,optimal);
         steps->setHistory({},{});
         print->setEnabled(bool(c.result()));
         save->setEnabled(bool(c.data()));
@@ -146,6 +156,14 @@ QWidget* resultScreen(ApplicationShell& shell) {
             }
         };
         showMatching(pairs,result.rowToColumn);
+        alternative->setVisible(result.alternative.has_value());
+        if(result.alternative) {
+            alternativeStatus->setText(QStringLiteral("A different assignment has the same objective value."));
+            showMatching(alternative,*result.alternative);
+        } else {
+            alternativeStatus->setText(QStringLiteral("No distinct optimal assignment found."));
+        }
+
         basisSummary->setText(assignmentBasisSummary(result));
         const auto basisRows=assignmentBasisRows(data,result);
         basis->setRowCount(static_cast<int>(basisRows.size()));
@@ -188,6 +206,14 @@ bool printAssignment(QPrinter& printer,const AssignmentController& c,const QFont
         const auto line=[&html](const QString& text){html+="<p>"+text.toHtmlEscaped()+"</p>";};
         line(data.title);
         for(const auto& row:assignmentLines(c))line(row);
+        if(result.alternative) {
+            html+="<h2>Alternative optimum</h2>";
+            line("A different assignment has the same objective value.");
+            for(std::size_t i=0;i<result.alternative->size();++i) {
+                const auto j=(*result.alternative)[i];
+                line(assignmentName(data,true,i)+" → "+(j?assignmentName(data,false,*j):QStringLiteral("Unassigned")));
+            }
+        }
         if(result.status==assignment::Status::Optimal) {
             html+="<h2>Degeneracy</h2>";
             for(const auto& detail:assignmentBasisSummary(result).split('\n'))line(detail);

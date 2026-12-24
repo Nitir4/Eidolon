@@ -1,4 +1,5 @@
 #include <tora/assignment/assignment.hpp>
+#include <tora/core/tolerance.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -86,6 +87,48 @@ Result solve(const Problem& problem) {
         if(i<rows && j<=columns) {
             result.rowToColumn[i]=j-1;
             result.objective=finite(result.objective+problem.costs(i,j-1));
+        }
+    }
+
+    // In the tight-edge graph, a cycle can exchange matched jobs at zero
+    // cost. Require a new real edge to rule out permutations of padding.
+    const core::Tolerance tightTolerance(0,8*std::numeric_limits<core::Scalar>::epsilon());
+    const auto tight=[&](std::size_t i,std::size_t j) {
+        return allowed(i+1,j+1) &&
+            tightTolerance.equal(cost(i+1,j+1),u[i+1]+v[j+1]);
+    };
+    std::vector<std::vector<std::size_t>> predecessors(n);
+    for(std::size_t i=0;i<n;++i) {
+        for(std::size_t k=0;k<n;++k) {
+            if(i!=k && tight(i,result.paddedAssignment[k]))predecessors[k].push_back(i);
+        }
+    }
+    for(std::size_t root=0;root<rows && !result.alternative;++root) {
+        std::vector<std::size_t> next(n,n),visited{root};
+        next[root]=root;
+        for(std::size_t i=0;i<visited.size();++i) {
+            for(auto previous:predecessors[visited[i]]) {
+                if(next[previous]!=n)continue;
+                next[previous]=visited[i];
+                visited.push_back(previous);
+            }
+        }
+        for(auto k:visited) {
+            const auto j=result.paddedAssignment[k];
+            if(k==root || j>=columns || !tight(root,j))continue;
+            auto alternative=result.rowToColumn;
+            long double change=0;
+            const auto exchange=[&](std::size_t from,std::size_t to) {
+                const auto before=result.paddedAssignment[from],after=result.paddedAssignment[to];
+                change+=static_cast<long double>(cost(from+1,after+1))-cost(from+1,before+1);
+                if(from<rows)alternative[from]=after<columns?std::optional<std::size_t>(after):std::nullopt;
+            };
+            exchange(root,k);
+            for(auto i=k;i!=root;i=next[i])exchange(i,next[i]);
+            if(change==0) {
+                result.alternative=std::move(alternative);
+                break;
+            }
         }
     }
 

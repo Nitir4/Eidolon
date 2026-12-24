@@ -34,6 +34,8 @@ struct Result {
     // Along with paddedAssignment, these zero-allocation pairs form one
     // feasible transportation basis for the matching. Indices are zero-based.
     std::vector<std::pair<std::size_t,std::size_t>> zeroBasicPairs;
+    // A distinct real matching with the same objective, when found.
+    std::optional<std::vector<std::optional<std::size_t>>> alternative;
 };
 // Exactly min(rows,columns) real pairs, remaining rows explicitly unassigned.
 // Finite costs, 1..100 rows/columns. Overflow is diagnosed, never returned as
