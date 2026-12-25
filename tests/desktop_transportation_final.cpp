@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QTest>
 using namespace tora::desktop;
 class TransportationFinalTest:public QObject {
@@ -57,6 +58,37 @@ private slots:
         QVERIFY(!c.openFile(QStringLiteral("/path/that/does/not/exist.txt"),error));QCOMPARE(c.finalOutput()->rows,rows);
         QVERIFY(c.editCell(1,1,QStringLiteral("3"),error));QVERIFY(!c.finalOutput());
         c.loadExample();QVERIFY(c.computeFinal(error));c.beginNew();QVERIFY(!c.finalOutput());QVERIFY(!c.computeFinal(error));
+    }
+    void alternativePlan() {
+        ApplicationShell shell;
+        QVERIFY(shell.registerModule(transportationModule()));
+        auto& c=transportationController(shell);
+        auto problem=tora::transportation::Problem::blank(2,2);
+        problem.costs={{1,1},{1,1}};
+        problem.supply={1,1};
+        problem.demand={1,1};
+        c.load(problem);
+        QString error;
+        QVERIFY2(c.computeFinal(error),qPrintable(error));
+        QVERIFY(shell.navigate("transportation/final"));
+        auto* tabs=shell.currentContent()->findChild<QTabWidget*>();
+        auto* plan=shell.currentContent()->findChild<QTableWidget*>("transport-final-alternative");
+        QVERIFY(tabs && plan);
+        const auto tab=tabs->indexOf(plan->parentWidget());
+        QVERIFY(tab>=0 && tabs->isTabEnabled(tab));
+        tabs->setCurrentIndex(tab);
+        QCOMPARE(c.finalOutput()->objective,std::string("2.00"));
+        QCOMPARE(plan->rowCount(),3);
+        QCOMPARE(plan->item(1,0)->text(),QStringLiteral("S1:"));
+        QCOMPARE(plan->item(1,1)->text(),QStringLiteral("D2:"));
+        QCOMPARE(plan->item(1,2)->text(),QStringLiteral("1"));
+        QCOMPARE(plan->item(2,1)->text(),QStringLiteral("D1:"));
+
+        problem.supply={2,0};
+        c.load(problem);
+        QVERIFY(c.computeFinal(error));
+        QVERIFY(c.finalOutput()->alternativeRows.empty());
+        QCOMPARE(plan->rowCount(),0);
     }
     void directMenuCancellation() {
         ApplicationShell shell;shell.registerModule(transportationModule());auto& c=transportationController(shell);c.loadExample();QString error;

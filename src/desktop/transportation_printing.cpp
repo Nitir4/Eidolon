@@ -118,11 +118,21 @@ public:
         space(4);line(QStringLiteral("TRANSPORTATION MODEL OUTPUT SUMMARY"),Qt::AlignHCenter);rule();
         line(QStringLiteral("Title: ")+text(output.title));line(QStringLiteral("Final Iteration No.:  ")+text(output.iteration));
         line((output.maximize?QStringLiteral("Objective Value (maximum profit) ="):QStringLiteral("Objective Value (minimum cost) ="))+text(output.objective));rule();
-        summaryHeader();
-        for(const auto& row:output.rows) {
-            if(y_+line_>bottom_){newPage();summaryHeader();}
-            for(std::size_t col=0;col<5;++col)cell(left_+col*width_/5,y_,width_/5,line_,text(row[col]),col<2?Qt::AlignLeft:Qt::AlignRight);
+        const auto plan=[&](const auto& rows) {
+            summaryHeader();
+            for(const auto& row:rows) {
+                if(y_+line_>bottom_){newPage();summaryHeader();}
+                for(std::size_t col=0;col<5;++col)
+                    cell(left_+col*width_/5,y_,width_/5,line_,text(row[col]),col<2?Qt::AlignLeft:Qt::AlignRight);
+                space();
+            }
+        };
+        plan(output.rows);
+        if(!output.alternativeRows.empty()) {
+            if(y_+4*line_>bottom_)newPage();
             space();
+            line(QStringLiteral("Alternative optimum"));
+            plan(output.alternativeRows);
         }
     }
 private:

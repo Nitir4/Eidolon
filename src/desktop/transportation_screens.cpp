@@ -391,20 +391,43 @@ QWidget* finalScreen(ApplicationShell& shell) {
             controller.dialogs().showError(QStringLiteral("Printer Error"),QStringLiteral("The Transportation print job could not be completed."));
     });
     controls->addStretch();layout->addLayout(controls);
-    auto* grid=table(page,"transport-final-grid");layout->addWidget(grid,1);
-    const auto render=[&controller,title,iteration,objective,grid,print] {
+    auto* tabs=new QTabWidget;
+    layout->addWidget(tabs,1);
+    auto* grid=table(tabs,"transport-final-grid");
+    tabs->addTab(grid,QStringLiteral("Final solution"));
+    auto* alternativePage=new QWidget;
+    auto* alternativeLayout=new QVBoxLayout(alternativePage);
+    auto* alternativeStatus=new QLabel;
+    alternativeStatus->setWordWrap(true);
+    alternativeLayout->addWidget(alternativeStatus);
+    auto* alternative=table(alternativePage,"transport-final-alternative");
+    alternativeLayout->addWidget(alternative,1);
+    const auto alternativeTab=tabs->addTab(alternativePage,QStringLiteral("Alternative optimum"));
+    const auto render=[&controller,title,iteration,objective,grid,print,tabs,alternativeTab,alternative,alternativeStatus] {
         const auto* output=controller.finalOutput();grid->clear();grid->setRowCount(0);grid->setColumnCount(5);
+        alternative->clear();
+        alternative->setRowCount(0);
+        tabs->setTabEnabled(alternativeTab,output!=nullptr);
         print->setEnabled(output!=nullptr);
         title->setText(output?QStringLiteral("Title: ")+text(output->title):QStringLiteral("Open or initialize input, then choose Final solution from the SOLVE Menu."));
         iteration->setText(output?QStringLiteral("Final Iteration No.: ")+text(output->iteration):QString());
         objective->setText(output?(output->maximize?QStringLiteral("Objective Value (maximum profit) ="):QStringLiteral("Objective Value (minimum cost) ="))+text(output->objective):QString());
         if(!output)return;
-        grid->setRowCount(static_cast<int>(output->rows.size())+1);
         const QStringList headers{QStringLiteral("From"),QStringLiteral("To"),QStringLiteral("Amt Shipped"),QStringLiteral("Obj Coeff"),QStringLiteral("Obj Contrib")};
-        for(int col=0;col<5;++col)put(*grid,0,col,headers[col],true);
-        for(std::size_t row=0;row<output->rows.size();++row)for(int col=0;col<5;++col)
-            put(*grid,static_cast<int>(row)+1,col,text(output->rows[row][static_cast<std::size_t>(col)]));
-        grid->fitColumns(0,5);
+        const auto showPlan=[&](auto& table,const auto& rows) {
+            table.setColumnCount(5);
+            table.setRowCount(static_cast<int>(rows.size())+1);
+            for(int col=0;col<5;++col)put(table,0,col,headers[col],true);
+            for(std::size_t row=0;row<rows.size();++row)for(int col=0;col<5;++col)
+                put(table,static_cast<int>(row)+1,col,text(rows[row][static_cast<std::size_t>(col)]));
+            table.fitColumns(0,5);
+        };
+        showPlan(*grid,output->rows);
+        const bool hasAlternative=!output->alternativeRows.empty();
+        alternativeStatus->setText(hasAlternative?QStringLiteral("A different shipping plan has the same objective value."):
+            QStringLiteral("No distinct optimal shipping plan found."));
+        alternative->setVisible(hasAlternative);
+        if(hasAlternative)showPlan(*alternative,output->alternativeRows);
     };
     QObject::connect(&controller,&TransportationController::finalChanged,page,render);render();footer(*layout,shell,true);return page;
 }
