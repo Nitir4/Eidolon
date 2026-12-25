@@ -25,6 +25,17 @@ void certificate(const Matrix& a,const Result& r) {
 }
 int main() {
     Matrix pennies(2,2,{1,-1,-1,1});auto r=solve(pennies);near(r.value,0);near(r.rowStrategy[0],.5);near(r.columnStrategy[0],.5);check(r.saddlePoints.empty());certificate(pennies,r);
+    const auto unique=findAlternativeStrategies(pennies,r);
+    check(unique.row.empty() && unique.column.empty());
+    for(const auto& payoff:{Matrix(3,3,{1,-1,-1,-1,1,1,-1,1,1}),Matrix(3,3,{0,0,0,0,1,-1,0,-1,1})}) {
+        auto baseline=solve(payoff);
+        const auto alternative=findAlternativeStrategies(payoff,baseline);
+        check(!alternative.row.empty() && !alternative.column.empty());
+        check(alternative.row!=baseline.rowStrategy && alternative.column!=baseline.columnStrategy);
+        baseline.rowStrategy=alternative.row;
+        baseline.columnStrategy=alternative.column;
+        certificate(payoff,baseline);
+    }
     Matrix asymmetric(2,2,{3,0,1,2});r=solve(asymmetric);near(r.value,1.5);near(r.rowStrategy[0],.25);near(r.columnStrategy[0],.5);certificate(asymmetric,r);
     const auto formulation=rowPlayerLp(asymmetric);check(formulation.variables.size()==3 && formulation.constraints.size()==3);
     check(formulation.variables[0].unrestricted && !formulation.variables[1].unrestricted && formulation.objective==std::vector<double>({1,0,0}));
@@ -54,6 +65,8 @@ int main() {
     Matrix tiny(2,2,{3e-200,0,1e-200,2e-200});r=solve(tiny);near(r.value/1e-200,1.5);
     Matrix symmetric(100,100);for(std::size_t i=0;i<100;++i)for(std::size_t j=0;j<100;++j)symmetric(i,j)=i==j?1:-1;
     r=solve(symmetric);near(r.value,-.98);certificate(symmetric,r);
+    const auto largeUnique=findAlternativeStrategies(symmetric,r);
+    check(largeUnique.row.empty() && largeUnique.column.empty());
     for(int k=0;k<4;++k) {
         bool rejected=false;try{if(k==0)(void)solve({});if(k==1)(void)solve(Matrix(101,1));if(k==2)(void)solve(Matrix(1,1,{INFINITY}));if(k==3)(void)solve(Matrix(1,1,{NAN}));}catch(const std::invalid_argument&){rejected=true;}check(rejected);
     }

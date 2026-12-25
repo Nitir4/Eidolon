@@ -26,6 +26,13 @@ struct Result {
 // probability and saddle-inequality checks; no strategy uniqueness claim.
 Result solve(const core::Matrix& payoff,
     const core::Tolerance& tolerance=core::Tolerance(1e-9,1e-10),std::size_t iterationLimit=1024);
+struct AlternativeStrategies {
+    // A player can substitute a returned vector while the opponent keeps
+    // their original strategy. An empty vector means no witness was found.
+    std::vector<core::Scalar> row,column;
+};
+AlternativeStrategies findAlternativeStrategies(const core::Matrix& payoff,const Result& equilibrium,
+    const core::Tolerance& tolerance=core::Tolerance(1e-9,1e-10));
 // Original row-player formulation: maximize free v, v-A^T*p<=0, sum(p)=1.
 // This data model can have 101 rows/variables at the game-size limit.
 lp::LpProblem rowPlayerLp(const core::Matrix& payoff);
