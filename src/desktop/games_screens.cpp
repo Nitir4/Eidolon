@@ -210,9 +210,19 @@ QWidget* output(ApplicationShell& shell) {
     split->addWidget(graph);
     summary->addWidget(split);
     const int summaryTab = tabs->addTab(summary, "Solution");
+    auto* alternativePage=new QWidget;
+    auto* alternativeLayout=new QVBoxLayout(alternativePage);
+    auto* findStrategies=new QPushButton("Find alternative strategies");
+    findStrategies->setObjectName("games-find-alternatives");
+    alternativeLayout->addWidget(findStrategies,0,Qt::AlignLeft);
+    auto* alternativeText=new QPlainTextEdit;
+    alternativeText->setObjectName("games-alternatives");
+    alternativeText->setReadOnly(true);
+    alternativeLayout->addWidget(alternativeText,1);
     auto* steps = new HistoryView("games");
     steps->setObjectName("games-history");
     tabs->addTab(steps, "Steps / Iterations");
+    const int alternativeTab=tabs->addTab(alternativePage,"Alternative equilibria");
     layout->addWidget(tabs, 1);
 
     auto* buttons = new QHBoxLayout;
@@ -229,7 +239,21 @@ QWidget* output(ApplicationShell& shell) {
     buttons->addWidget(back);
     layout->addLayout(buttons);
 
-    const auto render = [&controller, tabs, summary, summaryTab, algebraic, split, text, graph, in, out, print, steps] {
+    const auto pureAlternatives=[&controller] {
+        QStringList alternatives;
+        if(!controller.result() || !controller.document())return alternatives;
+        const auto& result=*controller.result();
+        const auto& document=*controller.document();
+        for(const auto& [i,j]:result.saddlePoints) {
+            if(result.rowStrategy[i]==1 && result.columnStrategy[j]==1)continue;
+            alternatives<<QStringLiteral("%1 and %2").arg(QString::fromStdString(document.rowNames()[i]),
+                QString::fromStdString(document.columnNames()[j]));
+        }
+        if(!alternatives.isEmpty())alternatives.prepend("Other pure-strategy equilibria");
+        return alternatives;
+    };
+    const auto render = [&controller, tabs, summary, summaryTab, algebraic, split, text, graph, in, out, print, steps,
+        alternativeTab, alternativeText, pureAlternatives] {
         QStringList titles;
         if (const auto* result = controller.result()) {
             for (std::size_t i = 0; i < result->history.size(); ++i)
@@ -244,6 +268,8 @@ QWidget* output(ApplicationShell& shell) {
         in->setVisible(graphical);
         out->setVisible(graphical);
         print->setEnabled(controller.result() != nullptr);
+        tabs->setTabEnabled(alternativeTab,controller.result()!=nullptr);
+        alternativeText->setPlainText(pureAlternatives().join('\n'));
         if (graphical) {
             text->setPlainText(controller.outputText());
             graph->update();
@@ -252,6 +278,33 @@ QWidget* output(ApplicationShell& shell) {
         }
     };
     QObject::connect(&controller, &GamesController::changed, page, render);
+    QObject::connect(findStrategies,&QPushButton::clicked,page,[&controller,alternativeText,findStrategies,pureAlternatives] {
+        if(!controller.result() || !controller.document())return;
+        auto lines=pureAlternatives();
+        const auto& document=*controller.document();
+        try {
+            const auto alternative=games::findAlternativeStrategies(document.payoff(),*controller.result());
+            if(alternative.row.empty() && alternative.column.empty()) {
+                if(lines.isEmpty())lines<<"No distinct equilibrium found.";
+            } else {
+                if(!lines.isEmpty())lines<<QString();
+                lines<<"Each alternative keeps the same game value when the opponent uses the strategy shown in Solution.";
+                const auto append=[&](const QString& player,const auto& names,const auto& weights) {
+                    if(weights.empty())return;
+                    lines<<QString()<<player;
+                    for(std::size_t i=0;i<weights.size();++i)
+                        lines<<QStringLiteral("%1 = %2").arg(QString::fromStdString(names[i]),QString::number(weights[i],'g',12));
+                };
+                append("Alternative for Player A",document.rowNames(),alternative.row);
+                append("Alternative for Player B",document.columnNames(),alternative.column);
+            }
+            findStrategies->setEnabled(false);
+        } catch(const std::exception& error) {
+            lines<<QString()<<QStringLiteral("Could not determine alternative strategies.")<<QString::fromUtf8(error.what());
+        }
+        alternativeText->setPlainText(lines.join('\n'));
+    });
+    QObject::connect(&controller,&GamesController::changed,findStrategies,[findStrategies]{findStrategies->setEnabled(true);});
     QObject::connect(in, &QPushButton::clicked, page, [graph] {
         graph->zoom = std::min(16., graph->zoom * 1.25);
         graph->update();
